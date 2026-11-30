@@ -111,3 +111,17 @@ A IA não substituiu as decisões técnicas, os testes nem a validação do comp
 **Finalidade:** acelerar a estruturação do projeto dentro do prazo e apoiar a depuração.
 
 **Como o código foi revisado, validado e testado:** O projeto foi compilado e executado localmente; foram testados manualmente a compra, a simulação do Pix, o histórico, o webhook com segredo válido (status alterado para pago), com segredo inválido (401) e reenviado (idempotente); a migration foi gerada e aplicada.
+
+## Testes
+
+Testes automatizados com xUnit para o `PaymentService`, usando um gateway falso e banco em memória (nenhuma chamada real ao gateway):
+
+- criação de pagamento com o preço vindo do banco e e-mail normalizado;
+- produto inexistente e falha do gateway (o pagamento fica `Failed`);
+- webhook: aprovação, evento repetido (idempotência), evento posterior que não regride o status e cobrança desconhecida;
+- simulação de aprovação no sandbox e histórico por e-mail.
+
+Para executar:
+
+    cd LojaDigital.Tests
+    dotnet test

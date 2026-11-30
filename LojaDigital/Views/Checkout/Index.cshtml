@@ -1,0 +1,61 @@
+@{
+    ViewData["Title"] = "Checkout";
+}
+
+<div id="checkout"
+     data-product-id="@ViewBag.ProductId"
+     data-allow-sim="@(ViewBag.AllowSimulation ? "true" : "false")">
+
+    <h1 class="h3 mb-4">Finalizar compra</h1>
+    <div id="alert-area"></div>
+
+    <div class="row g-4">
+        <div class="col-12 col-lg-6">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <h2 class="h5" id="product-name">Carregando...</h2>
+                    <p class="text-muted" id="product-desc"></p>
+                    <p class="fs-4 fw-bold mb-0" id="product-price"></p>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-6">
+            <form id="checkout-form" class="card shadow-sm" novalidate>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label for="customerName" class="form-label">Nome completo</label>
+                        <input type="text" class="form-control" id="customerName" maxlength="120" required />
+                    </div>
+                    <div class="mb-3">
+                        <label for="customerEmail" class="form-label">E-mail</label>
+                        <input type="email" class="form-control" id="customerEmail" maxlength="160" required />
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100" id="btn-pay">Gerar Pix</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="payment-panel" class="card shadow-sm mt-4 d-none">
+        <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h5 mb-0">Pagamento</h2>
+                <span id="status-badge" class="badge text-bg-secondary">Pendente</span>
+            </div>
+            <p class="mb-1 text-muted">Copie o código Pix e pague no app do seu banco:</p>
+            <textarea id="pix-code" class="form-control mb-2" rows="3" readonly></textarea>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-outline-secondary" id="btn-copy">Copiar código</button>
+                <button type="button" class="btn btn-outline-success d-none" id="btn-simulate">Simular pagamento (sandbox)</button>
+                <a class="btn btn-link" id="link-orders" href="#">Ver meus pedidos</a>
+            </div>
+            <p class="small text-muted mt-3 mb-0">O status é atualizado automaticamente.</p>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="~/js/common.js"></script>
+    <script src="~/js/checkout.js"></script>
+}

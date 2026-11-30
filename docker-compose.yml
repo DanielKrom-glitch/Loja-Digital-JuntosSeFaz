@@ -1,0 +1,33 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: lojadigital
+      MYSQL_USER: loja
+      MYSQL_PASSWORD: ${DB_PASSWORD:-loja123}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root123}
+    ports:
+      - "3306:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${DB_ROOT_PASSWORD:-root123}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      ConnectionStrings__Default: "Server=db;Port=3306;Database=lojadigital;User=loja;Password=${DB_PASSWORD:-loja123};"
+      JuntosSeFaz__Token: ${JUNTOSSEFAZ_TOKEN:?Defina JUNTOSSEFAZ_TOKEN no arquivo .env}
+      JuntosSeFaz__WebhookSecret: ${JUNTOSSEFAZ_WEBHOOK_SECRET:-}
+      Payments__AllowSimulation: "true"
+
+volumes:
+  db_data:

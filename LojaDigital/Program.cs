@@ -81,7 +81,7 @@ using (var scope = app.Services.CreateScope())
             await db.Database.MigrateAsync();
             break;
         }
-        catch (Exception) when (attempt < 10)
+        catch (Exception) when (attempt < 30)
         {
             await Task.Delay(TimeSpan.FromSeconds(3));
         }

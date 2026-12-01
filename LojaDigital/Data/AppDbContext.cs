@@ -32,9 +32,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(p => p.GatewayChargeId).HasMaxLength(100);
             e.Property(p => p.PixCode).HasMaxLength(1000);
             e.Property(p => p.FailureReason).HasMaxLength(300);
+            e.Property(p => p.IdempotencyKey).HasMaxLength(64);
 
             e.HasIndex(p => p.GatewayChargeId);
             e.HasIndex(p => p.CustomerEmail);
+
+            // Garantia final contra duplicidade, mesmo com requisições simultâneas.
+            // No MySQL, vários valores NULL são permitidos em índice único.
+            e.HasIndex(p => p.IdempotencyKey).IsUnique();
 
             e.HasOne(p => p.Product).WithMany().HasForeignKey(p => p.ProductId);
         });

@@ -85,6 +85,7 @@ Nenhuma credencial é versionada. O `.env` está no `.gitignore`; use o `.env.ex
 - Exceções inesperadas não expõem detalhes ao cliente
 - Webhook protegido por segredo (comparação em tempo constante) e desligado por padrão
 - Atualização de status idempotente
+- Idempotência na criação de pagamentos: o front envia um header `Idempotency-Key` por tentativa de compra. A mesma chave devolve o pagamento já criado (200) sem nova cobrança, e a mesma chave com dados diferentes retorna 409. Há um índice único no banco como garantia final contra requisições simultâneas.
 
 ## Limitações conhecidas
 

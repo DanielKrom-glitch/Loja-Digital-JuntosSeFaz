@@ -5,6 +5,15 @@ $(function () {
     var pollTimer = null;
     var paymentId = null;
 
+    // Chave de idempotência: identifica UMA tentativa de compra.
+    // Reenvios dessa mesma tentativa (duplo clique, retry de rede) usam a mesma chave,
+    // então o servidor devolve o mesmo pagamento em vez de criar outra cobrança.
+    function newKey() {
+        if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+        return 'k-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+    }
+    var idempotencyKey = newKey();
+
     // Carrega o produto
     $.getJSON('/api/products/' + productId)
         .done(function (p) {
@@ -37,6 +46,7 @@ $(function () {
             url: '/api/payments',
             method: 'POST',
             contentType: 'application/json',
+            headers: { 'Idempotency-Key': idempotencyKey },
             data: JSON.stringify(payload)
         })
             .done(function (pay) {
@@ -51,6 +61,10 @@ $(function () {
                 startPolling();
             })
             .fail(function (xhr) {
+                // Se o servidor respondeu com erro, essa tentativa terminou: a próxima é uma nova tentativa.
+                // Se não houve resposta (status 0, falha de rede), mantém a chave: o pedido pode ter sido criado.
+                if (xhr.status >= 400) idempotencyKey = newKey();
+
                 App.showAlert('danger', App.errorMessage(xhr));
                 $btn.prop('disabled', false).text('Gerar Pix');
             });
@@ -91,7 +105,11 @@ $(function () {
         stopPolling();
         pollTimer = setInterval(function () {
             $.getJSON('/api/payments/' + paymentId)
-                .done(function (pay) { renderStatus(pay.status); });
+                .done(function (pay) {
+                    // Caso a resposta de criação tenha vindo sem o código (reenvio durante a criação), preenche agora.
+                    if (pay.pixCode && !$('#pix-code').val()) $('#pix-code').val(pay.pixCode);
+                    renderStatus(pay.status);
+                });
             // erros de rede no polling são ignorados; a próxima tentativa corrige
         }, 4000);
     }

@@ -32,6 +32,9 @@ public class Payment
     public string? PixCode { get; set; }
     public string? FailureReason { get; set; }
 
+    /// <summary>Identifica uma tentativa de compra; a mesma chave nunca gera duas cobranças.</summary>
+    public string? IdempotencyKey { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? PaidAt { get; set; }
 }

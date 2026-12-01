@@ -53,6 +53,10 @@ namespace LojaDigital.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
                     b.Property<DateTime?>("PaidAt")
                         .HasColumnType("datetime(6)");
 
@@ -73,6 +77,9 @@ namespace LojaDigital.Migrations
                     b.HasIndex("CustomerEmail");
 
                     b.HasIndex("GatewayChargeId");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique();
 
                     b.HasIndex("ProductId");
 

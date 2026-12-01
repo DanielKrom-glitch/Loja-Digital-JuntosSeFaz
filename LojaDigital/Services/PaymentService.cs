@@ -8,10 +8,31 @@ namespace LojaDigital.Services;
 
 public class NotFoundException(string message) : Exception(message);
 
+public class ConflictException(string message) : Exception(message);
+
 public class PaymentService(AppDbContext db, IPaymentGateway gateway, ILogger<PaymentService> logger)
 {
+    /// <summary>Cria um pagamento sem chave de idempotência (cada chamada gera um novo pedido).</summary>
     public async Task<Payment> CreateAsync(CreatePaymentRequest request, CancellationToken ct)
+        => (await CreateAsync(request, null, ct)).Payment;
+
+    /// <summary>
+    /// Cria um pagamento. Se a mesma chave de idempotência já foi usada com os mesmos dados,
+    /// devolve o pagamento existente (Created = false) sem chamar o gateway de novo.
+    /// </summary>
+    public async Task<(Payment Payment, bool Created)> CreateAsync(
+        CreatePaymentRequest request, string? idempotencyKey, CancellationToken ct)
     {
+        var email = request.CustomerEmail.Trim().ToLowerInvariant();
+        var key = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim();
+
+        if (key is not null)
+        {
+            var existing = await FindByKeyAsync(key, ct);
+            if (existing is not null)
+                return (Replay(existing, request.ProductId, email), false);
+        }
+
         var product = await db.Products.FirstOrDefaultAsync(p => p.Id == request.ProductId, ct)
                       ?? throw new NotFoundException("Produto não encontrado.");
 
@@ -20,13 +41,25 @@ public class PaymentService(AppDbContext db, IPaymentGateway gateway, ILogger<Pa
             ProductId = product.Id,
             Product = product,
             CustomerName = request.CustomerName.Trim(),
-            CustomerEmail = request.CustomerEmail.Trim().ToLowerInvariant(),
-            Amount = product.Price // o preço vem do banco, nunca do cliente
+            CustomerEmail = email,
+            Amount = product.Price, // o preço vem do banco, nunca do cliente
+            IdempotencyKey = key
         };
 
         // Persiste antes de chamar o gateway: se algo falhar, há rastro do pedido.
         db.Payments.Add(payment);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException) when (key is not null)
+        {
+            // Corrida: outra requisição com a mesma chave gravou primeiro (índice único).
+            db.Entry(payment).State = EntityState.Detached;
+            var existing = await FindByKeyAsync(key, ct);
+            if (existing is null) throw;
+            return (Replay(existing, request.ProductId, email), false);
+        }
 
         try
         {
@@ -46,7 +79,7 @@ public class PaymentService(AppDbContext db, IPaymentGateway gateway, ILogger<Pa
         }
 
         await db.SaveChangesAsync(ct);
-        return payment;
+        return (payment, true);
     }
 
     public async Task<Payment> GetAsync(Guid id, CancellationToken ct)
@@ -93,6 +126,18 @@ public class PaymentService(AppDbContext db, IPaymentGateway gateway, ILogger<Pa
             await db.SaveChangesAsync(ct);
 
         return true;
+    }
+
+    private Task<Payment?> FindByKeyAsync(string key, CancellationToken ct)
+        => db.Payments.Include(p => p.Product).FirstOrDefaultAsync(p => p.IdempotencyKey == key, ct);
+
+    // A mesma chave só é aceita para o mesmo pedido (produto e e-mail).
+    private static Payment Replay(Payment existing, int productId, string email)
+    {
+        if (existing.ProductId != productId || existing.CustomerEmail != email)
+            throw new ConflictException("A chave de idempotência já foi usada em uma requisição com dados diferentes.");
+
+        return existing;
     }
 
     private static bool ApplyStatus(Payment payment, PaymentStatus newStatus)

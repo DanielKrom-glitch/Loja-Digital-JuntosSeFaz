@@ -1,0 +1,42 @@
+@{
+    ViewData["Title"] = "Cadastro";
+}
+
+<div id="auth" data-return-url="@ViewBag.ReturnUrl" class="row justify-content-center">
+    <div class="col-12 col-md-8 col-lg-5">
+        <h1 class="h3 mb-4">Criar conta</h1>
+        <div id="alert-area"></div>
+
+        <form id="register-form" class="card shadow-sm" novalidate>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label for="name" class="form-label">Nome completo</label>
+                    <input type="text" class="form-control" id="name" maxlength="120" autocomplete="name" required />
+                </div>
+                <div class="mb-3">
+                    <label for="email" class="form-label">E-mail</label>
+                    <input type="email" class="form-control" id="email" maxlength="160" autocomplete="username" required />
+                </div>
+                <div class="mb-3">
+                    <label for="password" class="form-label">Senha</label>
+                    <input type="password" class="form-control" id="password" maxlength="100" autocomplete="new-password" required />
+                    <div class="form-text">Mínimo de 8 caracteres.</div>
+                </div>
+                <div class="mb-3">
+                    <label for="confirm" class="form-label">Confirmar senha</label>
+                    <input type="password" class="form-control" id="confirm" maxlength="100" autocomplete="new-password" required />
+                </div>
+                <button type="submit" class="btn btn-primary w-100" id="btn-register">Criar conta</button>
+                <p class="small mt-3 mb-0">
+                    Já tem conta?
+                    <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="@ViewBag.ReturnUrl">Entrar</a>
+                </p>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="~/js/common.js"></script>
+    <script src="~/js/auth.js"></script>
+}

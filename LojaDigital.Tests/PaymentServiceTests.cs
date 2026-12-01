@@ -39,6 +39,9 @@ public class PaymentServiceTests
     private const int ProductId = 100;
     private const decimal ProductPrice = 49.90m;
 
+    internal static readonly Buyer Alice = new(Guid.Parse("11111111-1111-1111-1111-111111111111"), "Alice Teste", "Alice@Exemplo.com");
+    internal static readonly Buyer Bob = new(Guid.Parse("22222222-2222-2222-2222-222222222222"), "Bob Teste", "bob@exemplo.com");
+
     private static (PaymentService Service, AppDbContext Db, FakeGateway Gateway) Setup()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()
@@ -54,19 +57,17 @@ public class PaymentServiceTests
         return (service, db, gateway);
     }
 
-    private static CreatePaymentRequest Request(string email = "Cliente@Exemplo.com") => new()
-    {
-        ProductId = ProductId,
-        CustomerName = "Cliente Teste",
-        CustomerEmail = email
-    };
+    private static CreatePaymentRequest Request(int productId = ProductId) => new() { ProductId = productId };
+
+    private static async Task<Payment> Create(PaymentService s, Buyer? buyer = null)
+        => (await s.CreateAsync(Request(), buyer ?? Alice, null, CancellationToken.None)).Payment;
 
     [Fact]
-    public async Task CreateAsync_SavesPendingPayment_UsingPriceFromDatabase()
+    public async Task CreateAsync_SavesPendingPayment_UsingPriceFromDatabase_AndBuyerFromAccount()
     {
         var (service, db, gateway) = Setup();
 
-        var payment = await service.CreateAsync(Request(), CancellationToken.None);
+        var payment = await Create(service);
 
         var saved = await db.Payments.AsNoTracking().SingleAsync();
         Assert.Equal(payment.Id, saved.Id);
@@ -75,17 +76,17 @@ public class PaymentServiceTests
         Assert.Equal(PaymentStatus.Pending, saved.Status);
         Assert.Equal("pix_test_123", saved.GatewayChargeId);
         Assert.Equal("000201PIXTEST", saved.PixCode);
-        Assert.Equal("cliente@exemplo.com", saved.CustomerEmail); // e-mail normalizado
+        Assert.Equal(Alice.UserId, saved.UserId);
+        Assert.Equal("alice@exemplo.com", saved.CustomerEmail); // e-mail normalizado
     }
 
     [Fact]
     public async Task CreateAsync_UnknownProduct_ThrowsNotFound_AndDoesNotCallGateway()
     {
         var (service, db, gateway) = Setup();
-        var request = Request();
-        request.ProductId = 999;
 
-        await Assert.ThrowsAsync<NotFoundException>(() => service.CreateAsync(request, CancellationToken.None));
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            service.CreateAsync(Request(999), Alice, null, CancellationToken.None));
 
         Assert.Equal(0, gateway.CreateCalls);
         Assert.Empty(await db.Payments.ToListAsync());
@@ -97,7 +98,8 @@ public class PaymentServiceTests
         var (service, db, gateway) = Setup();
         gateway.ShouldFail = true;
 
-        await Assert.ThrowsAsync<GatewayException>(() => service.CreateAsync(Request(), CancellationToken.None));
+        await Assert.ThrowsAsync<GatewayException>(() =>
+            service.CreateAsync(Request(), Alice, null, CancellationToken.None));
 
         var saved = await db.Payments.AsNoTracking().SingleAsync();
         Assert.Equal(PaymentStatus.Failed, saved.Status);
@@ -108,7 +110,7 @@ public class PaymentServiceTests
     public async Task HandleWebhook_Approved_MarksPaymentAsPaid()
     {
         var (service, db, _) = Setup();
-        await service.CreateAsync(Request(), CancellationToken.None);
+        await Create(service);
 
         var handled = await service.HandleWebhookAsync("pix_test_123", "approved", CancellationToken.None);
 
@@ -122,7 +124,7 @@ public class PaymentServiceTests
     public async Task HandleWebhook_RepeatedEvent_IsIdempotent()
     {
         var (service, db, _) = Setup();
-        await service.CreateAsync(Request(), CancellationToken.None);
+        await Create(service);
 
         await service.HandleWebhookAsync("pix_test_123", "approved", CancellationToken.None);
         var firstPaidAt = (await db.Payments.AsNoTracking().SingleAsync()).PaidAt;
@@ -132,20 +134,19 @@ public class PaymentServiceTests
 
         var saved = await db.Payments.AsNoTracking().SingleAsync();
         Assert.Equal(PaymentStatus.Paid, saved.Status);
-        Assert.Equal(firstPaidAt, saved.PaidAt); // data de pagamento não muda
+        Assert.Equal(firstPaidAt, saved.PaidAt);
     }
 
     [Fact]
     public async Task HandleWebhook_AfterPaid_DoesNotRegressStatus()
     {
         var (service, db, _) = Setup();
-        await service.CreateAsync(Request(), CancellationToken.None);
+        await Create(service);
         await service.HandleWebhookAsync("pix_test_123", "approved", CancellationToken.None);
 
         await service.HandleWebhookAsync("pix_test_123", "failed", CancellationToken.None);
 
-        var saved = await db.Payments.AsNoTracking().SingleAsync();
-        Assert.Equal(PaymentStatus.Paid, saved.Status);
+        Assert.Equal(PaymentStatus.Paid, (await db.Payments.AsNoTracking().SingleAsync()).Status);
     }
 
     [Fact]
@@ -153,18 +154,16 @@ public class PaymentServiceTests
     {
         var (service, _, _) = Setup();
 
-        var handled = await service.HandleWebhookAsync("nao_existe", "approved", CancellationToken.None);
-
-        Assert.False(handled);
+        Assert.False(await service.HandleWebhookAsync("nao_existe", "approved", CancellationToken.None));
     }
 
     [Fact]
     public async Task SimulateApproval_CallsGateway_AndMarksPaymentAsPaid()
     {
         var (service, db, gateway) = Setup();
-        var payment = await service.CreateAsync(Request(), CancellationToken.None);
+        var payment = await Create(service);
 
-        var result = await service.SimulateApprovalAsync(payment.Id, CancellationToken.None);
+        var result = await service.SimulateApprovalAsync(payment.Id, Alice.UserId, CancellationToken.None);
 
         Assert.Equal(1, gateway.ApproveCalls);
         Assert.Equal(PaymentStatus.Paid, result.Status);
@@ -176,19 +175,43 @@ public class PaymentServiceTests
     {
         var (service, _, _) = Setup();
 
-        await Assert.ThrowsAsync<NotFoundException>(() => service.GetAsync(Guid.NewGuid(), CancellationToken.None));
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            service.GetAsync(Guid.NewGuid(), Alice.UserId, CancellationToken.None));
     }
 
     [Fact]
-    public async Task ListByEmail_IsCaseInsensitive()
+    public async Task GetAsync_PaymentOfAnotherUser_ThrowsNotFound()
     {
         var (service, _, _) = Setup();
-        await service.CreateAsync(Request("Cliente@Exemplo.com"), CancellationToken.None);
-        await service.CreateAsync(Request("cliente@exemplo.com"), CancellationToken.None);
-        await service.CreateAsync(Request("outro@exemplo.com"), CancellationToken.None);
+        var alicePayment = await Create(service, Alice);
 
-        var list = await service.ListByEmailAsync("CLIENTE@EXEMPLO.COM", CancellationToken.None);
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            service.GetAsync(alicePayment.Id, Bob.UserId, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task SimulateApproval_PaymentOfAnotherUser_ThrowsNotFound_AndDoesNotCallGateway()
+    {
+        var (service, _, gateway) = Setup();
+        var alicePayment = await Create(service, Alice);
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            service.SimulateApprovalAsync(alicePayment.Id, Bob.UserId, CancellationToken.None));
+
+        Assert.Equal(0, gateway.ApproveCalls);
+    }
+
+    [Fact]
+    public async Task ListByUser_ReturnsOnlyOwnPayments()
+    {
+        var (service, _, _) = Setup();
+        await Create(service, Alice);
+        await Create(service, Alice);
+        await Create(service, Bob);
+
+        var list = await service.ListByUserAsync(Alice.UserId, CancellationToken.None);
 
         Assert.Equal(2, list.Count);
+        Assert.All(list, p => Assert.Equal(Alice.UserId, p.UserId));
     }
 }

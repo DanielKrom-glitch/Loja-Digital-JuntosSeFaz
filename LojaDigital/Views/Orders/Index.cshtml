@@ -5,21 +5,14 @@
 <h1 class="h3 mb-4">Meus pedidos</h1>
 <div id="alert-area"></div>
 
-<form id="orders-form" class="row g-2 mb-4" novalidate>
-    <div class="col-12 col-md-8">
-        <input type="email" class="form-control" id="email" placeholder="Seu e-mail" required />
-    </div>
-    <div class="col-12 col-md-4">
-        <button type="submit" class="btn btn-primary w-100">Buscar</button>
-    </div>
-</form>
-
 <div class="table-responsive">
     <table class="table align-middle" id="orders-table">
         <thead>
             <tr><th>Data</th><th>Produto</th><th>Valor</th><th>Status</th></tr>
         </thead>
-        <tbody></tbody>
+        <tbody>
+            <tr><td colspan="4" class="text-muted">Carregando...</td></tr>
+        </tbody>
     </table>
 </div>
 

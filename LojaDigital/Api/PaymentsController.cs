@@ -1,16 +1,18 @@
-using System.ComponentModel.DataAnnotations;
 using LojaDigital.Dtos;
+using LojaDigital.Infrastructure;
 using LojaDigital.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace LojaDigital.Api;
 
 [ApiController]
+[Authorize]
 [Route("api/payments")]
 public class PaymentsController(PaymentService service, IConfiguration config) : ControllerBase
 {
     /// <summary>
-    /// Cria um pedido e a cobrança Pix no gateway.
+    /// Cria um pedido e a cobrança Pix no gateway, em nome do usuário logado.
     /// Envie o header Idempotency-Key (até 64 caracteres) para que reenvios da mesma tentativa
     /// devolvam o pagamento já criado (200) em vez de gerar uma nova cobrança (201).
     /// </summary>
@@ -29,7 +31,7 @@ public class PaymentsController(PaymentService service, IConfiguration config) :
                 Detail = "A chave deve ter no máximo 64 caracteres."
             });
 
-        var (payment, created) = await service.CreateAsync(request, idempotencyKey, ct);
+        var (payment, created) = await service.CreateAsync(request, User.ToBuyer(), idempotencyKey, ct);
         var body = PaymentResponse.From(payment);
 
         return created
@@ -37,17 +39,16 @@ public class PaymentsController(PaymentService service, IConfiguration config) :
             : Ok(body);
     }
 
-    /// <summary>Consulta um pagamento (usado para exibir o status).</summary>
+    /// <summary>Consulta um pagamento do usuário logado (usado para exibir o status).</summary>
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<PaymentResponse>> Get(Guid id, CancellationToken ct)
-        => Ok(PaymentResponse.From(await service.GetAsync(id, ct)));
+        => Ok(PaymentResponse.From(await service.GetAsync(id, User.GetUserId(), ct)));
 
-    /// <summary>Histórico de transações de um e-mail.</summary>
+    /// <summary>Histórico de transações do usuário logado.</summary>
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<PaymentResponse>>> List(
-        [FromQuery, Required, EmailAddress] string email, CancellationToken ct)
+    public async Task<ActionResult<IEnumerable<PaymentResponse>>> List(CancellationToken ct)
     {
-        var items = await service.ListByEmailAsync(email, ct);
+        var items = await service.ListByUserAsync(User.GetUserId(), ct);
         return Ok(items.Select(PaymentResponse.From));
     }
 
@@ -58,6 +59,6 @@ public class PaymentsController(PaymentService service, IConfiguration config) :
         if (!config.GetValue<bool>("Payments:AllowSimulation"))
             return NotFound();
 
-        return Ok(PaymentResponse.From(await service.SimulateApprovalAsync(id, ct)));
+        return Ok(PaymentResponse.From(await service.SimulateApprovalAsync(id, User.GetUserId(), ct)));
     }
 }

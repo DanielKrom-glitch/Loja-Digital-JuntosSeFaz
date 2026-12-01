@@ -10,27 +10,25 @@ public class NotFoundException(string message) : Exception(message);
 
 public class ConflictException(string message) : Exception(message);
 
+/// <summary>Usuário autenticado que está comprando.</summary>
+public record Buyer(Guid UserId, string Name, string Email);
+
 public class PaymentService(AppDbContext db, IPaymentGateway gateway, ILogger<PaymentService> logger)
 {
-    /// <summary>Cria um pagamento sem chave de idempotência (cada chamada gera um novo pedido).</summary>
-    public async Task<Payment> CreateAsync(CreatePaymentRequest request, CancellationToken ct)
-        => (await CreateAsync(request, null, ct)).Payment;
-
     /// <summary>
-    /// Cria um pagamento. Se a mesma chave de idempotência já foi usada com os mesmos dados,
-    /// devolve o pagamento existente (Created = false) sem chamar o gateway de novo.
+    /// Cria um pagamento para o comprador autenticado. Se a mesma chave de idempotência já foi usada
+    /// por ele para o mesmo produto, devolve o pagamento existente (Created = false) sem chamar o gateway.
     /// </summary>
     public async Task<(Payment Payment, bool Created)> CreateAsync(
-        CreatePaymentRequest request, string? idempotencyKey, CancellationToken ct)
+        CreatePaymentRequest request, Buyer buyer, string? idempotencyKey, CancellationToken ct)
     {
-        var email = request.CustomerEmail.Trim().ToLowerInvariant();
         var key = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim();
 
         if (key is not null)
         {
-            var existing = await FindByKeyAsync(key, ct);
+            var existing = await FindByKeyAsync(key, buyer.UserId, ct);
             if (existing is not null)
-                return (Replay(existing, request.ProductId, email), false);
+                return (Replay(existing, request.ProductId), false);
         }
 
         var product = await db.Products.FirstOrDefaultAsync(p => p.Id == request.ProductId, ct)
@@ -40,8 +38,9 @@ public class PaymentService(AppDbContext db, IPaymentGateway gateway, ILogger<Pa
         {
             ProductId = product.Id,
             Product = product,
-            CustomerName = request.CustomerName.Trim(),
-            CustomerEmail = email,
+            UserId = buyer.UserId,
+            CustomerName = buyer.Name,
+            CustomerEmail = buyer.Email.Trim().ToLowerInvariant(),
             Amount = product.Price, // o preço vem do banco, nunca do cliente
             IdempotencyKey = key
         };
@@ -54,11 +53,11 @@ public class PaymentService(AppDbContext db, IPaymentGateway gateway, ILogger<Pa
         }
         catch (DbUpdateException) when (key is not null)
         {
-            // Corrida: outra requisição com a mesma chave gravou primeiro (índice único).
+            // Corrida: outra requisição do mesmo usuário com a mesma chave gravou primeiro (índice único).
             db.Entry(payment).State = EntityState.Detached;
-            var existing = await FindByKeyAsync(key, ct);
+            var existing = await FindByKeyAsync(key, buyer.UserId, ct);
             if (existing is null) throw;
-            return (Replay(existing, request.ProductId, email), false);
+            return (Replay(existing, request.ProductId), false);
         }
 
         try
@@ -82,24 +81,22 @@ public class PaymentService(AppDbContext db, IPaymentGateway gateway, ILogger<Pa
         return (payment, true);
     }
 
-    public async Task<Payment> GetAsync(Guid id, CancellationToken ct)
-        => await db.Payments.Include(p => p.Product).FirstOrDefaultAsync(p => p.Id == id, ct)
+    /// <summary>Busca um pagamento do usuário. Pedidos de outros usuários aparecem como "não encontrado".</summary>
+    public async Task<Payment> GetAsync(Guid id, Guid userId, CancellationToken ct)
+        => await db.Payments.Include(p => p.Product).FirstOrDefaultAsync(p => p.Id == id && p.UserId == userId, ct)
            ?? throw new NotFoundException("Pagamento não encontrado.");
 
-    public async Task<List<Payment>> ListByEmailAsync(string email, CancellationToken ct)
-    {
-        var normalized = email.Trim().ToLowerInvariant();
-        return await db.Payments.AsNoTracking()
+    public async Task<List<Payment>> ListByUserAsync(Guid userId, CancellationToken ct)
+        => await db.Payments.AsNoTracking()
             .Include(p => p.Product)
-            .Where(p => p.CustomerEmail == normalized)
+            .Where(p => p.UserId == userId)
             .OrderByDescending(p => p.CreatedAt)
             .ToListAsync(ct);
-    }
 
     /// <summary>Sandbox: aprova a cobrança no gateway e atualiza o pedido.</summary>
-    public async Task<Payment> SimulateApprovalAsync(Guid id, CancellationToken ct)
+    public async Task<Payment> SimulateApprovalAsync(Guid id, Guid userId, CancellationToken ct)
     {
-        var payment = await GetAsync(id, ct);
+        var payment = await GetAsync(id, userId, ct);
 
         if (string.IsNullOrEmpty(payment.GatewayChargeId))
             throw new GatewayException("Este pagamento não possui cobrança no gateway.");
@@ -128,13 +125,14 @@ public class PaymentService(AppDbContext db, IPaymentGateway gateway, ILogger<Pa
         return true;
     }
 
-    private Task<Payment?> FindByKeyAsync(string key, CancellationToken ct)
-        => db.Payments.Include(p => p.Product).FirstOrDefaultAsync(p => p.IdempotencyKey == key, ct);
+    private Task<Payment?> FindByKeyAsync(string key, Guid userId, CancellationToken ct)
+        => db.Payments.Include(p => p.Product)
+            .FirstOrDefaultAsync(p => p.IdempotencyKey == key && p.UserId == userId, ct);
 
-    // A mesma chave só é aceita para o mesmo pedido (produto e e-mail).
-    private static Payment Replay(Payment existing, int productId, string email)
+    // A mesma chave só é aceita para o mesmo produto.
+    private static Payment Replay(Payment existing, int productId)
     {
-        if (existing.ProductId != productId || existing.CustomerEmail != email)
+        if (existing.ProductId != productId)
             throw new ConflictException("A chave de idempotência já foi usada em uma requisição com dados diferentes.");
 
         return existing;

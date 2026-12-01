@@ -1,3 +1,4 @@
+@using System.Security.Claims
 @{
     ViewData["Title"] = "Checkout";
 }
@@ -23,14 +24,9 @@
         <div class="col-12 col-lg-6">
             <form id="checkout-form" class="card shadow-sm" novalidate>
                 <div class="card-body">
-                    <div class="mb-3">
-                        <label for="customerName" class="form-label">Nome completo</label>
-                        <input type="text" class="form-control" id="customerName" maxlength="120" required />
-                    </div>
-                    <div class="mb-3">
-                        <label for="customerEmail" class="form-label">E-mail</label>
-                        <input type="email" class="form-control" id="customerEmail" maxlength="160" required />
-                    </div>
+                    <p class="mb-1 text-muted">Comprando como</p>
+                    <p class="fw-semibold mb-0">@User.Identity?.Name</p>
+                    <p class="text-muted">@User.FindFirst(ClaimTypes.Email)?.Value</p>
                     <button type="submit" class="btn btn-primary w-100" id="btn-pay">Gerar Pix</button>
                 </div>
             </form>
@@ -48,7 +44,7 @@
             <div class="d-flex flex-wrap gap-2">
                 <button type="button" class="btn btn-outline-secondary" id="btn-copy">Copiar código</button>
                 <button type="button" class="btn btn-outline-success d-none" id="btn-simulate">Simular pagamento (sandbox)</button>
-                <a class="btn btn-link" id="link-orders" href="#">Ver meus pedidos</a>
+                <a class="btn btn-link" id="link-orders" href="/Orders">Ver meus pedidos</a>
             </div>
             <p class="small text-muted mt-3 mb-0">O status é atualizado automaticamente.</p>
         </div>

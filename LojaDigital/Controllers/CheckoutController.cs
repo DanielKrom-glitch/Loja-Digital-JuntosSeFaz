@@ -1,7 +1,9 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace LojaDigital.Controllers;
 
+[Authorize]
 public class CheckoutController(IConfiguration config) : Controller
 {
     public IActionResult Index(int productId)
@@ -12,6 +14,7 @@ public class CheckoutController(IConfiguration config) : Controller
     }
 }
 
+[Authorize]
 public class OrdersController : Controller
 {
     public IActionResult Index() => View();

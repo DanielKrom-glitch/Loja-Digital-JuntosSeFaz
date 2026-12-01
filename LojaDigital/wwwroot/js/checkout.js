@@ -5,6 +5,12 @@ $(function () {
     var pollTimer = null;
     var paymentId = null;
 
+    // Sessão expirada: volta para o login e retorna ao checkout depois.
+    function goToLogin() {
+        window.location.href = '/Account/Login?returnUrl=' +
+            encodeURIComponent(window.location.pathname + window.location.search);
+    }
+
     // Chave de idempotência: identifica UMA tentativa de compra.
     // Reenvios dessa mesma tentativa (duplo clique, retry de rede) usam a mesma chave,
     // então o servidor devolve o mesmo pagamento em vez de criar outra cobrança.
@@ -30,16 +36,6 @@ $(function () {
     $('#checkout-form').on('submit', function (e) {
         e.preventDefault();
 
-        var payload = {
-            productId: productId,
-            customerName: $('#customerName').val().trim(),
-            customerEmail: $('#customerEmail').val().trim()
-        };
-
-        // validação rápida no cliente (a API valida de novo)
-        if (payload.customerName.length < 3) return App.showAlert('warning', 'Informe seu nome completo.');
-        if (!/^\S+@\S+\.\S+$/.test(payload.customerEmail)) return App.showAlert('warning', 'Informe um e-mail válido.');
-
         var $btn = $('#btn-pay').prop('disabled', true).text('Gerando Pix...');
 
         $.ajax({
@@ -47,20 +43,21 @@ $(function () {
             method: 'POST',
             contentType: 'application/json',
             headers: { 'Idempotency-Key': idempotencyKey },
-            data: JSON.stringify(payload)
+            data: JSON.stringify({ productId: productId })
         })
             .done(function (pay) {
                 paymentId = pay.id;
                 $('#alert-area').empty();
                 $('#checkout-form').addClass('d-none');
                 $('#pix-code').val(pay.pixCode || '');
-                $('#link-orders').attr('href', '/Orders?email=' + encodeURIComponent(pay.customerEmail));
                 if (allowSim) $('#btn-simulate').removeClass('d-none');
                 $('#payment-panel').removeClass('d-none');
                 renderStatus(pay.status);
                 startPolling();
             })
             .fail(function (xhr) {
+                if (xhr.status === 401) return goToLogin();
+
                 // Se o servidor respondeu com erro, essa tentativa terminou: a próxima é uma nova tentativa.
                 // Se não houve resposta (status 0, falha de rede), mantém a chave: o pedido pode ter sido criado.
                 if (xhr.status >= 400) idempotencyKey = newKey();
@@ -85,7 +82,10 @@ $(function () {
         var $b = $(this).prop('disabled', true);
         $.post('/api/payments/' + paymentId + '/simulate-approval')
             .done(function (pay) { renderStatus(pay.status); })
-            .fail(function (xhr) { App.showAlert('danger', App.errorMessage(xhr)); })
+            .fail(function (xhr) {
+                if (xhr.status === 401) return goToLogin();
+                App.showAlert('danger', App.errorMessage(xhr));
+            })
             .always(function () { $b.prop('disabled', false); });
     });
 
@@ -109,8 +109,11 @@ $(function () {
                     // Caso a resposta de criação tenha vindo sem o código (reenvio durante a criação), preenche agora.
                     if (pay.pixCode && !$('#pix-code').val()) $('#pix-code').val(pay.pixCode);
                     renderStatus(pay.status);
+                })
+                .fail(function (xhr) {
+                    if (xhr.status === 401) { stopPolling(); goToLogin(); }
+                    // outros erros (rede) são ignorados; a próxima tentativa corrige
                 });
-            // erros de rede no polling são ignorados; a próxima tentativa corrige
         }, 4000);
     }
 

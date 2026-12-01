@@ -5,11 +5,20 @@ namespace LojaDigital.Data;
 
 public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    public DbSet<User> Users => Set<User>();
     public DbSet<Product> Products => Set<Product>();
     public DbSet<Payment> Payments => Set<Payment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<User>(e =>
+        {
+            e.Property(u => u.Name).HasMaxLength(120).IsRequired();
+            e.Property(u => u.Email).HasMaxLength(160).IsRequired();
+            e.Property(u => u.PasswordHash).HasMaxLength(500).IsRequired();
+            e.HasIndex(u => u.Email).IsUnique();
+        });
+
         modelBuilder.Entity<Product>(e =>
         {
             e.Property(p => p.Name).HasMaxLength(120).IsRequired();
@@ -37,11 +46,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasIndex(p => p.GatewayChargeId);
             e.HasIndex(p => p.CustomerEmail);
 
-            // Garantia final contra duplicidade, mesmo com requisições simultâneas.
-            // No MySQL, vários valores NULL são permitidos em índice único.
-            e.HasIndex(p => p.IdempotencyKey).IsUnique();
+            // A chave de idempotência é única POR USUÁRIO. É a garantia final contra duplicidade,
+            // mesmo com requisições simultâneas. No MySQL, valores NULL não conflitam em índice único.
+            e.HasIndex(p => new { p.UserId, p.IdempotencyKey }).IsUnique();
 
             e.HasOne(p => p.Product).WithMany().HasForeignKey(p => p.ProductId);
+            e.HasOne(p => p.User).WithMany().HasForeignKey(p => p.UserId).IsRequired(false);
         });
     }
 }

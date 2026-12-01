@@ -66,6 +66,9 @@ Nenhuma credencial é versionada. O `.env` está no `.gitignore`; use o `.env.ex
 - Histórico de pedidos por e-mail
 - API documentada no Swagger
 - Tratamento de erros com `ProblemDetails` e feedback visual na interface
+- Cadastro e login com autenticação por cookie (HttpOnly, SameSite=Lax); senhas armazenadas com hash PBKDF2 + salt (`PasswordHasher` do ASP.NET Core)
+- Pedidos vinculados ao usuário: cada pessoa vê apenas as próprias transações; pedido de outro usuário responde 404
+- Idempotência na criação de pagamento: header `Idempotency-Key` (único por usuário); reenvio da mesma tentativa devolve o pagamento existente sem nova cobrança
 
 ## API
 
@@ -87,11 +90,20 @@ Nenhuma credencial é versionada. O `.env` está no `.gitignore`; use o `.env.ex
 - Atualização de status idempotente
 - Idempotência na criação de pagamentos: o front envia um header `Idempotency-Key` por tentativa de compra. A mesma chave devolve o pagamento já criado (200) sem nova cobrança, e a mesma chave com dados diferentes retorna 409. Há um índice único no banco como garantia final contra requisições simultâneas.
 
+### Autenticação
+Cookie de sessão emitido por `/api/auth/login` e `/api/auth/register`. Rotas `/api/payments` exigem login (401 JSON sem sessão); `/Checkout` e `/Orders` redirecionam para `/Account/Login`. Nome e e-mail do comprador vêm da conta, nunca do corpo da requisição.
+
 ## Limitações conhecidas
 
 - O Pix do sandbox é simulado e não pode ser pago de verdade
 - Sem autenticação de usuários: o histórico é consultado pelo e-mail
 - O pacote `MySqlConnector 2.4.0` (dependência do Pomelo) gera um aviso NU1902 de vulnerabilidade moderada
+- Sem limite de tentativas de login (rate limiting) nem recuperação de senha
+- Sem token antiforgery nas chamadas POST da API; a proteção contra CSRF depende de `SameSite=Lax`
+- Cobranças criadas no gateway sem confirmação local (falha de rede após a criação) não são reconciliadas automaticamente
+- O secret do webhook é estático (comparação em tempo constante), não uma assinatura HMAC do payload
+- Formato de resposta, unidade do valor e lista de status do gateway foram assumidos a partir da documentação de staging e estão marcados como TODO no código
+- Pedidos criados antes da autenticação ficam sem dono
 
 ## Uso de inteligência artificial
 
@@ -120,7 +132,9 @@ Testes automatizados com xUnit para o `PaymentService`, usando um gateway falso 
 - criação de pagamento com o preço vindo do banco e e-mail normalizado;
 - produto inexistente e falha do gateway (o pagamento fica `Failed`);
 - webhook: aprovação, evento repetido (idempotência), evento posterior que não regride o status e cobrança desconhecida;
-- simulação de aprovação no sandbox e histórico por e-mail.
+- simulação de aprovação no sandbox e histórico por e-mail;
+- chave de idempotência: mesma chave devolve o mesmo pagamento sem nova cobrança, mesma chave com dados diferentes gera conflito, chaves diferentes ou ausentes criam pagamentos distintos.
+22 testes automatizados (pagamentos, webhook, idempotência, autenticação e isolamento entre usuários).
 
 Para executar:
 
